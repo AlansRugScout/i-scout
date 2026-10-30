@@ -110,6 +110,14 @@ async function initDatabase() {
       ALTER TABLE subscribers
       ADD COLUMN IF NOT EXISTS unsubscribed BOOLEAN DEFAULT FALSE
     `);
+    // Origin filter — comma-separated ISO alpha-2 country codes the subscriber
+    // will accept items FROM (where the item is physically located), e.g.
+    // "IE,DE,FR,IT,ES". NULL/empty = anywhere (default, unchanged behaviour).
+    // Lets a buyer avoid import duty / high postage from outside their region.
+    await client.query(`
+      ALTER TABLE subscribers
+      ADD COLUMN IF NOT EXISTS allowed_countries TEXT
+    `);
     // Guarantees each person receives each email in the sequence ONCE,
     // however many times the trigger fires.
     await client.query(`
@@ -366,6 +374,23 @@ function isRelevantListing(listing, subscriber) {
   // Check negative keywords
   for (const neg of negativeKeywords) {
     if (neg && title.includes(neg)) return false;
+  }
+
+  // Origin-country filter — only keep items physically located in the
+  // subscriber's allowed countries. allowed_countries is comma-separated ISO
+  // alpha-2 codes (e.g. "IE,DE,FR,IT,ES"); empty/null means anywhere.
+  // NOTE: this is about where the ITEM IS (itemLocation.country), NOT which
+  // marketplace was searched — a US seller shipping to the EU still shows up
+  // in an EU market search, and this is what filters them out.
+  const allowedCountries = (subscriber.allowed_countries || '')
+    .split(',')
+    .map(c => c.trim().toUpperCase())
+    .filter(Boolean);
+  if (allowedCountries.length > 0) {
+    const country = ((listing.itemLocation && listing.itemLocation.country) || '').toUpperCase();
+    // If eBay doesn't report a location we drop it: the whole point of this
+    // filter is certainty about origin (duty/postage), so "unknown" fails.
+    if (!country || !allowedCountries.includes(country)) return false;
   }
 
   return true;
