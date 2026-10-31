@@ -1644,7 +1644,11 @@ async function runScouts() {
         for (const listing of listings) {
           if (seenIds.has(listing.itemId)) continue;
           if (!isRelevantListing(listing, subscriber)) {
-            console.log(`Filtered out: ${listing.title}`);
+            // Diagnostic: show the detected origin country so we can see whether
+            // a drop was correct (a real non-EU country) or an over-drop
+            // (eBay returned no location = UNKNOWN).
+            const _oc = ((listing.itemLocation && listing.itemLocation.country) || 'UNKNOWN');
+            console.log(`Filtered out [origin: ${_oc}]: ${listing.title}`);
             continue;
           }
 
