@@ -118,6 +118,13 @@ async function initDatabase() {
       ALTER TABLE subscribers
       ADD COLUMN IF NOT EXISTS allowed_countries TEXT
     `);
+    // HQ copy — an optional extra address that receives a CC of every
+    // appraisal report this account generates (for charity-pilot head-office
+    // oversight). NULL/empty = no copy (default, unchanged for everyone else).
+    await client.query(`
+      ALTER TABLE subscribers
+      ADD COLUMN IF NOT EXISTS cc_email TEXT
+    `);
     // Guarantees each person receives each email in the sequence ONCE,
     // however many times the trigger fires.
     await client.query(`
@@ -942,6 +949,7 @@ async function sendDeepAnalysisEmail(subscriber, listing, analysisText, imageUrl
     reply_to: 'alan@3scouts.com',
     to: subscriber.email,
     bcc: ['alan@aka.ie', 'akeane60@gmail.com'],
+    ...(subscriber.cc_email ? { cc: [subscriber.cc_email] } : {}),
     subject: `3scouts Deep Analysis ready — ${listing.title?.substring(0, 50)}`,
     html: `
       <div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;background:#f5edd6;padding:0;border-top:4px solid #c9922a;">
@@ -991,6 +999,7 @@ async function sendValuationEmail(subscriber, description, analysisText, imageDa
     reply_to: 'alan@3scouts.com',
     to: subscriber.email,
     bcc: ['alan@aka.ie', 'akeane60@gmail.com'],
+    ...(subscriber.cc_email ? { cc: [subscriber.cc_email] } : {}),
     subject: `3scouts Valuation Report ready — ${description.substring(0, 50)}`,
     html: `
       <div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;background:#f5edd6;padding:0;border-top:4px solid #c9922a;">
