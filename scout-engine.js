@@ -24,6 +24,27 @@ function getSharp() {
   }
   return _sharp;
 }
+// Read the REAL image type from the first few bytes (the magic number),
+// so we tell Anthropic the media_type that matches the actual pixels.
+// The app's data-URL label can't be trusted: iPhone screenshots often arrive
+// tagged "image/jpeg" while the bytes are really a PNG, which the API rejects
+// with "media type image/jpeg, but the image appears to be image/png".
+function sniffImageMediaType(base64Data, fallback) {
+  try {
+    const head = Buffer.from(base64Data.slice(0, 32), 'base64');
+    if (head.length >= 8 &&
+        head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47) return 'image/png';
+    if (head.length >= 3 &&
+        head[0] === 0xFF && head[1] === 0xD8 && head[2] === 0xFF) return 'image/jpeg';
+    if (head.length >= 6 &&
+        head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return 'image/gif';
+    if (head.length >= 12 &&
+        head.slice(0, 4).toString('ascii') === 'RIFF' &&
+        head.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  } catch (e) { /* fall through to the declared type */ }
+  return fallback || 'image/jpeg';
+}
+
 async function shrinkImage(base64Data, mimeType) {
   const sharp = getSharp();
   if (!sharp) return { data: base64Data, media_type: mimeType };
@@ -728,7 +749,7 @@ async function runDeepAnalysis(subscriberId, itemId) {
         const imgResponse = await fetch(url);
         const buffer = await imgResponse.arrayBuffer();
         const base64 = Buffer.from(buffer).toString('base64');
-        const contentType = imgResponse.headers.get('content-type') || 'image/jpeg';
+        const contentType = sniffImageMediaType(base64, imgResponse.headers.get('content-type') || 'image/jpeg');
         imageContents.push({
           type: 'image',
           source: { type: 'base64', media_type: contentType, data: base64 }
@@ -1309,7 +1330,7 @@ async function runDeepAnalysisFromDescription(subscriberId, description, imageDa
       const matches = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
       if (matches) {
         let base64Data = matches[2];
-        let mediaType = matches[1];
+        let mediaType = sniffImageMediaType(base64Data, matches[1]);
         const sizeChars = base64Data.length;
         console.log(`  Image: mime=${mediaType} size=${sizeChars} chars`);
         // Anthropic limit is ~5MB per image. Instead of rejecting a big photo,
